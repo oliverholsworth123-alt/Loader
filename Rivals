@@ -1,0 +1,2133 @@
+-- stabilised.fly | RIVALS
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local Run = game:GetService("RunService")
+local Http = game:GetService("HttpService")
+
+local player = Players.LocalPlayer
+if not player then return end
+
+local pg = player:WaitForChild("PlayerGui")
+local env = (getgenv and getgenv()) or _G
+
+if env.StabilisedRivalsCleanup then
+    pcall(env.StabilisedRivalsCleanup)
+end
+
+for _,name in ipairs({
+    "StabilisedRivalsGUI",
+    "StabilisedRivalsFOV",
+    "StabilisedRivalsESP"
+}) do
+    local old = pg:FindFirstChild(name)
+    if old then old:Destroy() end
+end
+
+local ACCENT = Color3.fromRGB(98,196,98)
+local BG = Color3.fromRGB(26,26,28)
+local SIDEBAR = Color3.fromRGB(34,34,36)
+local CARD = Color3.fromRGB(42,42,45)
+local PANEL = Color3.fromRGB(52,52,56)
+local BORDER = Color3.fromRGB(64,64,69)
+local TEXT = Color3.fromRGB(228,228,232)
+local MUTED = Color3.fromRGB(152,152,158)
+
+local S = {
+    alive = true,
+    menuKey = Enum.KeyCode.K,
+    flyKey = Enum.KeyCode.F,
+    bindMode = nil,
+
+    aim = false,
+    showFOV = false,
+    fov = 150,
+    smooth = 0.15,
+    rainbowFOV = false,
+    fovColor = Color3.fromRGB(40,110,220),
+
+    chams = false,
+    box = false,
+    corner = false,
+    rainbowESP = false,
+    espColor = Color3.fromRGB(40,110,220),
+
+    selfChams = false,
+    selfRGB = false,
+    selfMaterial = "ForceField",
+    selfColor = Color3.fromRGB(60,180,255),
+
+    flyEnabled = false,
+    flying = false,
+    flySpeed = 50,
+
+    activeTab = "aimbot",
+    configAutoLoad = false,
+    activeConfigName = "default",
+
+    connections = {},
+    refreshers = {}
+}
+
+local UI = {}
+
+local function listen(signal,fn)
+    local c = signal:Connect(fn)
+    table.insert(S.connections,c)
+    return c
+end
+
+local function new(class,parent,props)
+    local obj = Instance.new(class)
+    for k,v in pairs(props or {}) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    return obj
+end
+
+local function frame(parent,x,y,w,h,color)
+    return new("Frame",parent,{
+        Position = UDim2.fromOffset(x,y),
+        Size = UDim2.fromOffset(w,h),
+        BackgroundColor3 = color or PANEL,
+        BorderSizePixel = 0
+    })
+end
+
+local function label(parent,str,x,y,w,h,size,color)
+    return new("TextLabel",parent,{
+        Position = UDim2.fromOffset(x,y),
+        Size = UDim2.fromOffset(w,h),
+        BackgroundTransparency = 1,
+        Text = str,
+        TextColor3 = color or TEXT,
+        Font = Enum.Font.Code,
+        TextSize = size or 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd
+    })
+end
+
+local function button(parent,str,x,y,w,h)
+    local b = new("TextButton",parent,{
+        Position = UDim2.fromOffset(x,y),
+        Size = UDim2.fromOffset(w,h),
+        BackgroundColor3 = PANEL,
+        BorderSizePixel = 0,
+        Text = str,
+        TextColor3 = TEXT,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        AutoButtonColor = false
+    })
+
+    new("UIStroke",b,{
+        Color = BORDER,
+        Thickness = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    })
+
+    return b
+end
+
+local function card(parent,title,x,y,w,h)
+    local c = frame(parent,x,y,w,h,CARD)
+
+    new("UIStroke",c,{
+        Color = BORDER,
+        Thickness = 1,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    })
+
+    local t = label(c,title,10,6,w-20,20,13,TEXT)
+    t.Font = Enum.Font.GothamBold
+    frame(c,10,28,w-20,1,BORDER)
+    return c
+end
+
+local function toggleStyle(b,on,name)
+    b.Text = name .. (on and ": ON" or ": OFF")
+    b.BackgroundColor3 =
+        on and Color3.fromRGB(46,78,48) or PANEL
+    b.TextColor3 = on and ACCENT or TEXT
+end
+
+local function refreshAll()
+    for _,fn in ipairs(S.refreshers) do
+        pcall(fn)
+    end
+end
+
+local function makeToggle(parent,name,key,x,y,w)
+    local b = button(parent,"",x,y,w,30)
+
+    local function refresh()
+        toggleStyle(b,S[key],name)
+    end
+
+    listen(b.MouseButton1Click,function()
+        S[key] = not S[key]
+        refresh()
+    end)
+
+    table.insert(S.refreshers,refresh)
+    refresh()
+    return b
+end
+
+local function makeSlider(parent,name,key,x,y,w,lo,hi,step)
+    local caption = label(parent,"",x,y,w,18,12,MUTED)
+    local hit = button(parent,"",x,y+23,w,25)
+    hit.BackgroundTransparency = 1
+
+    local rail = frame(hit,0,10,w,5,BORDER)
+    local progress = frame(rail,0,0,0,5,ACCENT)
+    local knob = frame(rail,0,-5,10,15,TEXT)
+
+    local dragging = false
+
+    local function refresh()
+        local value = S[key]
+
+        caption.Text = name .. ": " ..
+            (step >= 1
+                and tostring(math.floor(value+0.5))
+                or string.format("%.2f",value))
+
+        local a = math.clamp((value-lo)/(hi-lo),0,1)
+        progress.Size = UDim2.new(a,0,1,0)
+        knob.Position = UDim2.new(a,-5,0,-5)
+    end
+
+    local function update(xPos)
+        local width = rail.AbsoluteSize.X
+        if width <= 0 then return end
+
+        local a = math.clamp(
+            (xPos-rail.AbsolutePosition.X)/width,0,1
+        )
+
+        S[key] = math.clamp(
+            math.floor((lo+a*(hi-lo))/step+0.5)*step,
+            lo,hi
+        )
+
+        refresh()
+    end
+
+    listen(hit.InputBegan,function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            update(i.Position.X)
+        end
+    end)
+
+    listen(UIS.InputChanged,function(i)
+        if dragging and (
+            i.UserInputType == Enum.UserInputType.MouseMovement
+            or i.UserInputType == Enum.UserInputType.Touch
+        ) then
+            update(i.Position.X)
+        end
+    end)
+
+    listen(UIS.InputEnded,function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    table.insert(S.refreshers,refresh)
+    refresh()
+end
+
+-- SIDEBAR ICONS
+
+local function makeSidebarIcon(parent,kind,y)
+    local slot = new("TextButton",parent,{
+        Position = UDim2.fromOffset(0,y),
+        Size = UDim2.fromOffset(64,60),
+        BackgroundColor3 = SIDEBAR,
+        BorderSizePixel = 0,
+        Text = "",
+        AutoButtonColor = false
+    })
+
+    local indicator = frame(slot,0,12,2.5,36,ACCENT)
+
+    new("UICorner",indicator,{
+        CornerRadius = UDim.new(1,0)
+    })
+
+    indicator.Visible = false
+
+    local holder = new("Frame",slot,{
+        Position = UDim2.fromOffset(18,16),
+        Size = UDim2.fromOffset(28,28),
+        BackgroundTransparency = 1
+    })
+
+    local fills = {}
+    local strokes = {}
+
+    local function fill(x,y,w,h,rotation)
+        local p = frame(holder,x,y,w,h,MUTED)
+        p.Rotation = rotation or 0
+
+        new("UICorner",p,{
+            CornerRadius = UDim.new(1,0)
+        })
+
+        table.insert(fills,p)
+        return p
+    end
+
+    local function ring(x,y,w,h)
+        local p = frame(holder,x,y,w,h,MUTED)
+        p.BackgroundTransparency = 1
+
+        new("UICorner",p,{
+            CornerRadius = UDim.new(1,0)
+        })
+
+        local stroke = new("UIStroke",p,{
+            Color = MUTED,
+            Thickness = 1.8,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        })
+
+        table.insert(strokes,stroke)
+        return p
+    end
+
+    local function curve(points,thickness)
+        for i=1,#points-1 do
+            local a,b = points[i],points[i+1]
+            local delta = b-a
+            local length = delta.Magnitude
+
+            if length > 0.05 then
+                local middle = (a+b)*0.5
+                local segment = fill(0,0,length,thickness)
+
+                segment.AnchorPoint = Vector2.new(0.5,0.5)
+                segment.Position =
+                    UDim2.fromOffset(middle.X,middle.Y)
+
+                segment.Rotation =
+                    math.deg(math.atan2(delta.Y,delta.X))
+            end
+        end
+    end
+
+    if kind == "aimbot" then
+        -- Skull
+        fill(5,3,18,18)
+        fill(9,16,10,8)
+
+        local leftEye = frame(holder,8,11,5,5,SIDEBAR)
+        local rightEye = frame(holder,16,11,5,5,SIDEBAR)
+
+        new("UICorner",leftEye,{
+            CornerRadius = UDim.new(1,0)
+        })
+
+        new("UICorner",rightEye,{
+            CornerRadius = UDim.new(1,0)
+        })
+
+        frame(holder,13,16,3,3,SIDEBAR)
+
+        for x=11,17,3 do
+            frame(holder,x,21,1,3,SIDEBAR)
+        end
+
+    elseif kind == "visuals" then
+        -- Sun
+        ring(8.5,8.5,11,11)
+
+        fill(13.25,2,1.5,4)
+        fill(13.25,22,1.5,4)
+        fill(2,13.25,4,1.5)
+        fill(22,13.25,4,1.5)
+
+        fill(5.5,5.5,1.5,3.5,-45)
+        fill(21,21,1.5,3.5,-45)
+        fill(21,5.5,1.5,3.5,45)
+        fill(5.5,21,1.5,3.5,45)
+
+    elseif kind == "movement" then
+        -- Wind
+        for row=0,2 do
+            local yPos = 5+row*8
+            local points = {}
+
+            for step=0,20 do
+                local x = 3+step*1.1
+                local yy =
+                    yPos-2.1*math.sin(
+                        (step/20)*math.pi*2
+                    )
+
+                table.insert(points,Vector2.new(x,yy))
+            end
+
+            curve(points,2.4)
+        end
+
+    elseif kind == "settings" then
+        -- Gears
+        local function gear(cx,cy,r)
+            ring(cx-r,cy-r,r*2,r*2)
+            fill(cx-1.5,cy-1.5,3,3)
+
+            for angle=0,315,45 do
+                local rad = math.rad(angle)
+
+                fill(
+                    cx+math.cos(rad)*(r+1)-1,
+                    cy+math.sin(rad)*(r+1)-1,
+                    2.2,2.2,angle
+                )
+            end
+        end
+
+        gear(11.5,15.5,6.2)
+        gear(20.5,8.5,4.1)
+
+    elseif kind == "configs" then
+        -- EXACT ORIGINAL ARSENAL FOLDER ICON
+
+        local tab = new("Frame",holder,{
+            Position = UDim2.fromOffset(4,5),
+            Size = UDim2.fromOffset(9,4),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0
+        })
+
+        new("UICorner",tab,{
+            CornerRadius = UDim.new(0,2)
+        })
+
+        local tabStroke = new("UIStroke",tab,{
+            Color = MUTED,
+            Thickness = 1.6,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        })
+
+        table.insert(strokes,tabStroke)
+
+        local box = new("Frame",holder,{
+            Position = UDim2.fromOffset(4,8),
+            Size = UDim2.fromOffset(20,15),
+            BackgroundTransparency = 1,
+            BorderSizePixel = 0
+        })
+
+        new("UICorner",box,{
+            CornerRadius = UDim.new(0,3)
+        })
+
+        local boxStroke = new("UIStroke",box,{
+            Color = MUTED,
+            Thickness = 1.6,
+            ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+        })
+
+        table.insert(strokes,boxStroke)
+    end
+
+    return {
+        button = slot,
+
+        setActive = function(active)
+            indicator.Visible = active
+
+            slot.BackgroundColor3 =
+                active
+                and Color3.fromRGB(46,46,50)
+                or SIDEBAR
+
+            local colour = active and TEXT or MUTED
+
+            for _,p in ipairs(fills) do
+                p.BackgroundColor3 = colour
+            end
+
+            for _,stroke in ipairs(strokes) do
+                stroke.Color = colour
+            end
+        end
+    }
+end
+
+-- MAIN GUI
+
+local gui = new("ScreenGui",pg,{
+    Name = "StabilisedRivalsGUI",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 20
+})
+
+local main = frame(gui,0,0,650,410,BG)
+main.Position = UDim2.new(0.5,-325,0.5,-205)
+main.Active = true
+
+new("UIStroke",main,{
+    Color = BORDER,
+    Thickness = 1,
+    ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+})
+
+local header = frame(main,0,0,650,28,SIDEBAR)
+header.Active = true
+
+label(
+    header,"stabilised.fly | RIVALS",
+    14,4,350,20,13,TEXT
+)
+
+local sidebar = frame(main,0,28,64,382,SIDEBAR)
+frame(sidebar,63,0,1,382,BORDER)
+
+local pages,tabs = {},{}
+
+local tabOrder = {
+    {name="aimbot",kind="aimbot",y=8},
+    {name="visuals",kind="visuals",y=74},
+    {name="movement",kind="movement",y=140},
+    {name="settings",kind="settings",y=206},
+    {name="configs",kind="configs",y=272}
+}
+
+for _,item in ipairs(tabOrder) do
+    tabs[item.name] =
+        makeSidebarIcon(sidebar,item.kind,item.y)
+
+    pages[item.name] = new("ScrollingFrame",main,{
+        Position = UDim2.fromOffset(74,38),
+        Size = UDim2.fromOffset(566,362),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        CanvasSize = UDim2.fromOffset(0,650),
+        Visible = false
+    })
+end
+
+local function showTab(name)
+    S.activeTab = name
+
+    for n,p in pairs(pages) do
+        p.Visible = n == name
+        tabs[n].setActive(n == name)
+    end
+end
+
+for name,tab in pairs(tabs) do
+    listen(tab.button.MouseButton1Click,function()
+        showTab(name)
+    end)
+end
+
+-- COLOUR PICKER
+
+local picker = card(gui,"CHOOSE COLOUR",0,0,240,294)
+picker.Position = UDim2.new(0.5,-120,0.5,-147)
+picker.Visible = false
+picker.ZIndex = 30
+
+local pickerClose = button(picker,"X",205,4,28,22)
+pickerClose.ZIndex = 32
+
+local pickerTitle = label(
+    picker,"CHOOSE COLOUR",10,6,190,20,13,TEXT
+)
+pickerTitle.ZIndex = 31
+
+local swatch = frame(
+    picker,91,91,58,58,Color3.new(1,1,1)
+)
+swatch.ZIndex = 31
+
+new("UICorner",swatch,{
+    CornerRadius = UDim.new(1,0)
+})
+
+local pickerKey = "fovColor"
+local hue,sat,value = 0,1,1
+
+local function updatePickerColour()
+    S[pickerKey] = Color3.fromHSV(hue,sat,value)
+    swatch.BackgroundColor3 = S[pickerKey]
+    refreshAll()
+end
+
+for i=0,71 do
+    local h = i/72
+    local angle = h*math.pi*2
+
+    local seg = button(
+        picker,"",
+        120+math.cos(angle)*69-7,
+        122+math.sin(angle)*69-7,
+        14,14
+    )
+
+    seg.BackgroundColor3 = Color3.fromHSV(h,1,1)
+    seg.ZIndex = 32
+
+    new("UICorner",seg,{
+        CornerRadius = UDim.new(1,0)
+    })
+
+    listen(seg.MouseButton1Click,function()
+        hue = h
+        updatePickerColour()
+    end)
+end
+
+local function pickerSlider(name,y,channel)
+    local title = label(
+        picker,name..": 100%",
+        10,y,220,17,12,TEXT
+    )
+    title.ZIndex = 32
+
+    local hit = button(picker,"",10,y+17,220,23)
+    hit.BackgroundTransparency = 1
+    hit.ZIndex = 32
+
+    local rail = frame(hit,0,8,220,6,PANEL)
+    local progress = frame(rail,0,0,220,6,ACCENT)
+    local knob = frame(rail,214,-5,12,16,TEXT)
+
+    rail.ZIndex = 33
+    progress.ZIndex = 34
+    knob.ZIndex = 35
+
+    local dragging = false
+
+    local function redraw()
+        local a = channel == "sat" and sat or value
+
+        title.Text = name .. ": " ..
+            math.floor(a*100+0.5) .. "%"
+
+        progress.Size = UDim2.new(a,0,1,0)
+        knob.Position = UDim2.new(a,-6,0,-5)
+    end
+
+    local function update(x)
+        local w = rail.AbsoluteSize.X
+        if w <= 0 then return end
+
+        local a = math.clamp(
+            (x-rail.AbsolutePosition.X)/w,0,1
+        )
+
+        if channel == "sat" then
+            sat = a
+        else
+            value = a
+        end
+
+        redraw()
+        updatePickerColour()
+    end
+
+    listen(hit.InputBegan,function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            update(i.Position.X)
+        end
+    end)
+
+    listen(UIS.InputChanged,function(i)
+        if dragging and (
+            i.UserInputType == Enum.UserInputType.MouseMovement
+            or i.UserInputType == Enum.UserInputType.Touch
+        ) then
+            update(i.Position.X)
+        end
+    end)
+
+    listen(UIS.InputEnded,function(i)
+        if i.UserInputType == Enum.UserInputType.MouseButton1
+            or i.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end)
+
+    return redraw
+end
+
+local redrawSat = pickerSlider("Saturation",198,"sat")
+local redrawValue = pickerSlider("Brightness",242,"value")
+
+local function openPicker(key,title)
+    pickerKey = key
+    hue,sat,value = S[key]:ToHSV()
+    pickerTitle.Text = title
+    swatch.BackgroundColor3 = S[key]
+    redrawSat()
+    redrawValue()
+    picker.Visible = true
+end
+
+listen(pickerClose.MouseButton1Click,function()
+    picker.Visible = false
+end)
+
+-- AIMBOT PAGE
+
+do
+    local p = pages.aimbot
+    local left = card(p,"Aimbot",0,0,276,362)
+    local right = card(p,"FOV & Colour",290,0,276,362)
+
+    makeToggle(left,"AIMBOT","aim",12,42,252)
+    makeToggle(left,"SHOW FOV","showFOV",12,82,252)
+
+    makeSlider(
+        left,"Smoothness","smooth",
+        12,132,252,0.05,1,0.05
+    )
+
+    UI.aimStatus = label(
+        left,"Status: Disabled",12,225,252,22,12,MUTED
+    )
+
+    label(left,"Activation: Hold RMB",12,265,252,20,12,MUTED)
+    label(left,"Target: Closest head",12,290,252,20,12,MUTED)
+
+    makeSlider(
+        right,"FOV Radius (px)","fov",
+        12,42,252,30,500,5
+    )
+
+    local fovColourButton =
+        button(right,"FOV COLOUR",12,112,252,32)
+
+    listen(fovColourButton.MouseButton1Click,function()
+        openPicker("fovColor","FOV COLOUR")
+    end)
+
+    table.insert(S.refreshers,function()
+        fovColourButton.BackgroundColor3 = S.fovColor
+    end)
+
+    makeToggle(
+        right,"RAINBOW FOV","rainbowFOV",12,156,252
+    )
+
+    label(
+        right,"FOV stays centred on screen.",
+        12,220,252,20,12,MUTED
+    )
+end
+
+-- VISUALS PAGE
+
+do
+    local p = pages.visuals
+    local left = card(p,"ESP & Chams",0,0,276,362)
+    local right = card(p,"Self Chams",290,0,276,362)
+
+    makeToggle(left,"CHAMS","chams",12,42,252)
+    makeToggle(left,"BOX ESP","box",12,82,252)
+
+    local boxStyle =
+        button(left,"BOX STYLE: NORMAL",12,122,252,32)
+
+    listen(boxStyle.MouseButton1Click,function()
+        S.corner = not S.corner
+        refreshAll()
+    end)
+
+    table.insert(S.refreshers,function()
+        boxStyle.Text = S.corner
+            and "BOX STYLE: CORNER"
+            or "BOX STYLE: NORMAL"
+    end)
+
+    makeToggle(
+        left,"RAINBOW ESP","rainbowESP",12,166,252
+    )
+
+    local espColourButton =
+        button(left,"ESP COLOUR",12,210,252,32)
+
+    listen(espColourButton.MouseButton1Click,function()
+        openPicker("espColor","ESP COLOUR")
+    end)
+
+    table.insert(S.refreshers,function()
+        espColourButton.BackgroundColor3 = S.espColor
+    end)
+
+    makeToggle(
+        right,"SELF CHAMS","selfChams",12,42,252
+    )
+
+    local materialButton =
+        button(right,"MATERIAL: FORCEFIELD",12,82,252,32)
+
+    listen(materialButton.MouseButton1Click,function()
+        S.selfMaterial =
+            S.selfMaterial == "ForceField"
+            and "Latex" or "ForceField"
+        refreshAll()
+    end)
+
+    table.insert(S.refreshers,function()
+        materialButton.Text =
+            "MATERIAL: "..string.upper(S.selfMaterial)
+    end)
+
+    makeToggle(right,"RAINBOW","selfRGB",12,122,252)
+
+    local selfColourButton =
+        button(right,"SELF CHAMS COLOUR",12,166,252,32)
+
+    listen(selfColourButton.MouseButton1Click,function()
+        openPicker("selfColor","SELF CHAMS COLOUR")
+    end)
+
+    table.insert(S.refreshers,function()
+        selfColourButton.BackgroundColor3 = S.selfColor
+    end)
+
+    label(
+        right,"Latex uses reflective SmoothPlastic.",
+        12,220,252,20,11,MUTED
+    )
+end
+
+-- FLIGHT ENGINE
+
+local flyVelocity,flyGyro
+local flyHumanoid,oldStand,oldRotate
+
+local function stopFlying()
+    S.flying = false
+
+    if flyVelocity then
+        flyVelocity:Destroy()
+        flyVelocity = nil
+    end
+
+    if flyGyro then
+        flyGyro:Destroy()
+        flyGyro = nil
+    end
+
+    if flyHumanoid and flyHumanoid.Parent then
+        flyHumanoid.PlatformStand = oldStand or false
+        flyHumanoid.AutoRotate = oldRotate ~= false
+    end
+
+    flyHumanoid = nil
+end
+
+local function startFlying()
+    if not S.flyEnabled or S.flying then return end
+
+    local char = player.Character
+    local root = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+
+    if not root or not hum or hum.Health <= 0 then
+        return
+    end
+
+    oldStand = hum.PlatformStand
+    oldRotate = hum.AutoRotate
+    flyHumanoid = hum
+
+    hum.PlatformStand = true
+    hum.AutoRotate = false
+
+    flyVelocity = new("BodyVelocity",root,{
+        MaxForce = Vector3.new(1e9,1e9,1e9),
+        Velocity = Vector3.zero
+    })
+
+    flyGyro = new("BodyGyro",root,{
+        MaxTorque = Vector3.new(1e9,1e9,1e9),
+        P = 15000,
+        D = 1000
+    })
+
+    S.flying = true
+end
+
+-- MOVEMENT PAGE
+
+do
+    local p = pages.movement
+    local left = card(p,"Flight",0,0,276,362)
+    local right = card(p,"Movement Controls",290,0,276,362)
+
+    local flyButton = button(left,"FLY: OFF",12,42,252,32)
+
+    listen(flyButton.MouseButton1Click,function()
+        S.flyEnabled = not S.flyEnabled
+        if not S.flyEnabled then stopFlying() end
+        refreshAll()
+    end)
+
+    table.insert(S.refreshers,function()
+        toggleStyle(flyButton,S.flyEnabled,"FLY")
+    end)
+
+    makeSlider(
+        left,"Fly Speed","flySpeed",
+        12,100,252,10,200,5
+    )
+
+    local flyBind = button(left,"Fly key: F",12,180,252,32)
+
+    listen(flyBind.MouseButton1Click,function()
+        S.bindMode = "fly"
+        flyBind.Text = "Press a key (Esc cancels)"
+    end)
+
+    label(right,"WASD - Move",12,42,252,20,12,TEXT)
+    label(right,"Space - Ascend",12,72,252,20,12,TEXT)
+    label(right,"Left Ctrl - Descend",12,102,252,20,12,TEXT)
+    label(right,"Fly key - Toggle flight",12,132,252,20,12,TEXT)
+    label(right,"Automatic stabilisation",12,172,252,20,11,MUTED)
+
+    UI.flyStatus = label(
+        left,"Flight disabled",12,235,252,22,12,MUTED
+    )
+
+    table.insert(S.refreshers,function()
+        if S.bindMode ~= "fly" then
+            flyBind.Text = "Fly key: "..S.flyKey.Name
+        end
+
+        UI.flyStatus.Text =
+            not S.flyEnabled and "Flight disabled"
+            or (S.flying and "Flying"
+                or "Press "..S.flyKey.Name)
+    end)
+end
+
+-- SETTINGS PAGE
+
+do
+    local p = pages.settings
+    local left = card(p,"General & Keybinds",0,0,276,362)
+    local right = card(p,"Layout & Controls",290,0,276,362)
+
+    label(left,"User: "..player.Name,12,42,252,20,12,TEXT)
+    label(left,"Display: "..player.DisplayName,12,66,252,20,12,MUTED)
+
+    local clock = label(
+        left,"Time: "..os.date("%H:%M:%S"),
+        12,100,252,22,12,ACCENT
+    )
+
+    local menuBind = button(left,"Menu key: K",12,140,252,32)
+
+    listen(menuBind.MouseButton1Click,function()
+        S.bindMode = "menu"
+        menuBind.Text = "Press a key (Esc cancels)"
+    end)
+
+    table.insert(S.refreshers,function()
+        if S.bindMode ~= "menu" then
+            menuBind.Text = "Menu key: "..S.menuKey.Name
+        end
+    end)
+
+    label(right,"Aimbot: Hold RMB",12,42,252,20,12,TEXT)
+    label(right,"Fly: Custom keybind",12,72,252,20,12,TEXT)
+    label(right,"Visuals: ESP & Self Chams",12,102,252,20,12,TEXT)
+    label(right,"Configs: Save / Share / Import",12,132,252,20,12,TEXT)
+
+    local elapsed = 0
+
+    listen(Run.Heartbeat,function(dt)
+        elapsed += dt
+        if elapsed >= 1 then
+            elapsed = 0
+            clock.Text = "Time: "..os.date("%H:%M:%S")
+        end
+    end)
+end
+
+-- CONFIG SYSTEM
+
+local STORE_FILE = "stabilised_rivals_configs.json"
+local canWrite =
+    type(readfile) == "function"
+    and type(writefile) == "function"
+
+local memoryStore = {
+    autoLoad = false,
+    active = "default",
+    configs = {}
+}
+
+local function colourArray(c)
+    return {c.R,c.G,c.B}
+end
+
+local function readColour(t,fallback)
+    if type(t) == "table"
+        and type(t[1]) == "number"
+        and type(t[2]) == "number"
+        and type(t[3]) == "number" then
+        return Color3.new(
+            math.clamp(t[1],0,1),
+            math.clamp(t[2],0,1),
+            math.clamp(t[3],0,1)
+        )
+    end
+    return fallback
+end
+
+local function snapshotConfig()
+    return {
+        aim = S.aim,
+        showFOV = S.showFOV,
+        fov = S.fov,
+        smooth = S.smooth,
+        rainbowFOV = S.rainbowFOV,
+        fovColor = colourArray(S.fovColor),
+
+        chams = S.chams,
+        box = S.box,
+        corner = S.corner,
+        rainbowESP = S.rainbowESP,
+        espColor = colourArray(S.espColor),
+
+        selfChams = S.selfChams,
+        selfRGB = S.selfRGB,
+        selfMaterial = S.selfMaterial,
+        selfColor = colourArray(S.selfColor),
+
+        flyEnabled = S.flyEnabled,
+        flySpeed = S.flySpeed,
+        flyKey = S.flyKey.Name,
+        menuKey = S.menuKey.Name
+    }
+end
+
+local function keyFromName(name,fallback)
+    if type(name) ~= "string" then return fallback end
+    for _,key in ipairs(Enum.KeyCode:GetEnumItems()) do
+        if key.Name == name then return key end
+    end
+    return fallback
+end
+
+local function applyConfig(data)
+    if type(data) ~= "table" then return false end
+
+    for _,key in ipairs({
+        "aim","showFOV","rainbowFOV",
+        "chams","box","corner","rainbowESP",
+        "selfChams","selfRGB","flyEnabled"
+    }) do
+        if type(data[key]) == "boolean" then
+            S[key] = data[key]
+        end
+    end
+
+    S.fov = math.clamp(tonumber(data.fov) or S.fov,30,500)
+    S.smooth = math.clamp(
+        tonumber(data.smooth) or S.smooth,0.05,1
+    )
+    S.flySpeed = math.clamp(
+        tonumber(data.flySpeed) or S.flySpeed,10,200
+    )
+
+    S.fovColor = readColour(data.fovColor,S.fovColor)
+    S.espColor = readColour(data.espColor,S.espColor)
+    S.selfColor = readColour(data.selfColor,S.selfColor)
+
+    S.selfMaterial =
+        data.selfMaterial == "Latex"
+        and "Latex" or "ForceField"
+
+    S.flyKey = keyFromName(data.flyKey,S.flyKey)
+    S.menuKey = keyFromName(data.menuKey,S.menuKey)
+
+    if not S.flyEnabled then stopFlying() end
+    refreshAll()
+    return true
+end
+
+local function loadStore()
+    if canWrite then
+        local ok,raw = pcall(readfile,STORE_FILE)
+        if ok and type(raw) == "string" then
+            local success,decoded = pcall(function()
+                return Http:JSONDecode(raw)
+            end)
+            if success and type(decoded) == "table"
+                and type(decoded.configs) == "table" then
+                memoryStore = decoded
+            end
+        end
+    end
+    return memoryStore
+end
+
+local function saveStore(store)
+    memoryStore = store
+
+    if canWrite then
+        local ok = pcall(function()
+            writefile(STORE_FILE,Http:JSONEncode(store))
+        end)
+        if ok then return "file" end
+    end
+
+    return "memory"
+end
+
+local function cleanName(name)
+    name = tostring(name or "")
+        :gsub("^%s+","")
+        :gsub("%s+$","")
+    if name == "" then name = "default" end
+    return name:sub(1,32)
+end
+
+-- PORTABLE SHARE CODES
+
+local alphabet =
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+local function base64Encode(data)
+    return ((data:gsub(".",function(ch)
+        local n = ch:byte()
+        local bits = ""
+        for i=8,1,-1 do
+            bits = bits ..
+                (n%2^i-n%2^(i-1)>0 and "1" or "0")
+        end
+        return bits
+    end).."0000"):gsub("%d%d%d?%d?%d?%d?",function(bits)
+        if #bits < 6 then return "" end
+        local n = 0
+        for i=1,6 do
+            if bits:sub(i,i) == "1" then
+                n += 2^(6-i)
+            end
+        end
+        return alphabet:sub(n+1,n+1)
+    end)..({"","==","="})[#data%3+1])
+end
+
+local function base64Decode(data)
+    if type(data) ~= "string"
+        or #data > 200000
+        or #data%4 ~= 0
+        or data:find("[^%w%+/%=]") then
+        return nil
+    end
+
+    local raw = data:gsub("=+$","")
+    local bits = raw:gsub(".",function(ch)
+        local n = alphabet:find(ch,1,true)
+        if not n then return "" end
+        n -= 1
+        local out = ""
+        for i=5,0,-1 do
+            out ..= math.floor(n/2^i)%2
+        end
+        return out
+    end)
+
+    return bits:gsub("%d%d%d%d%d%d%d%d",function(byte)
+        return string.char(tonumber(byte,2))
+    end)
+end
+
+-- CONFIGS PAGE
+
+do
+    local p = pages.configs
+    p.CanvasSize = UDim2.fromOffset(0,680)
+
+    local left = card(p,"Config Actions",0,0,276,362)
+    local right = card(p,"Saved Configs",290,0,276,362)
+
+    label(left,"Config Name",12,42,252,18,12,MUTED)
+
+    local nameBox = new("TextBox",left,{
+        Position = UDim2.fromOffset(12,64),
+        Size = UDim2.fromOffset(252,32),
+        BackgroundColor3 = PANEL,
+        BorderSizePixel = 0,
+        Text = "default",
+        PlaceholderText = "Enter config name...",
+        TextColor3 = TEXT,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        ClearTextOnFocus = false
+    })
+    new("UIStroke",nameBox,{Color=BORDER,Thickness=1})
+
+    local saveBtn = button(left,"SAVE AS",12,104,122,32)
+    local renameBtn = button(left,"RENAME",142,104,122,32)
+    local loadBtn = button(left,"LOAD SELECTED",12,144,122,32)
+    local deleteBtn = button(left,"DELETE",142,144,122,32)
+    local autoBtn = button(left,"AUTO-LOAD: OFF",12,184,252,32)
+
+    local configStatus = label(
+        left,"No saved configs yet",
+        12,228,252,48,11,MUTED
+    )
+    configStatus.TextWrapped = true
+
+    local list = new("ScrollingFrame",right,{
+        Position = UDim2.fromOffset(12,42),
+        Size = UDim2.fromOffset(252,306),
+        BackgroundColor3 = SIDEBAR,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 4,
+        CanvasSize = UDim2.fromOffset(0,0)
+    })
+
+    local function updateAuto()
+        toggleStyle(autoBtn,S.configAutoLoad,"AUTO-LOAD")
+    end
+
+    local function stamp()
+        return os.date("%d %b %H:%M:%S")
+    end
+
+    local refreshList
+
+    refreshList = function()
+        for _,child in ipairs(list:GetChildren()) do
+            if child:IsA("TextButton") then
+                child:Destroy()
+            end
+        end
+
+        local store = loadStore()
+        local names = {}
+
+        for name in pairs(store.configs) do
+            table.insert(names,name)
+        end
+        table.sort(names)
+
+        for i,name in ipairs(names) do
+            local entry = store.configs[name]
+            local row = button(
+                list,
+                name.."  ("..tostring(entry.savedAt or "")..")",
+                4,4+(i-1)*34,236,30
+            )
+            row.TextSize = 11
+            row.TextXAlignment = Enum.TextXAlignment.Left
+
+            if name == S.activeConfigName then
+                row.BackgroundColor3 = Color3.fromRGB(46,78,48)
+                row.TextColor3 = ACCENT
+            end
+
+            listen(row.MouseButton1Click,function()
+                S.activeConfigName = name
+                nameBox.Text = name
+                refreshList()
+            end)
+        end
+
+        list.CanvasSize =
+            UDim2.fromOffset(0,math.max(310,#names*34+8))
+    end
+
+    listen(saveBtn.MouseButton1Click,function()
+        local name = cleanName(nameBox.Text)
+        local store = loadStore()
+
+        store.configs[name] = {
+            savedAt = stamp(),
+            settings = snapshotConfig()
+        }
+
+        store.active = name
+        S.activeConfigName = name
+        local where = saveStore(store)
+        configStatus.Text = 'Saved "'..name..'" ('..where..')'
+        refreshList()
+    end)
+
+    listen(loadBtn.MouseButton1Click,function()
+        local store = loadStore()
+        local name = S.activeConfigName
+        local entry = store.configs[name]
+
+        if not entry then
+            configStatus.Text = "Select a config first"
+            return
+        end
+
+        applyConfig(entry.settings)
+        configStatus.Text = 'Loaded "'..name..'"'
+    end)
+
+    listen(renameBtn.MouseButton1Click,function()
+        local store = loadStore()
+        local oldName = S.activeConfigName
+        local newName = cleanName(nameBox.Text)
+
+        if not store.configs[oldName] then
+            configStatus.Text = "Select a config first"
+            return
+        end
+
+        if newName ~= oldName and store.configs[newName] then
+            configStatus.Text = "Name already exists"
+            return
+        end
+
+        store.configs[newName] = store.configs[oldName]
+        store.configs[oldName] = nil
+
+        if store.active == oldName then
+            store.active = newName
+        end
+
+        S.activeConfigName = newName
+        saveStore(store)
+        configStatus.Text = "Renamed to "..newName
+        refreshList()
+    end)
+
+    listen(deleteBtn.MouseButton1Click,function()
+        local store = loadStore()
+        local name = S.activeConfigName
+
+        if not store.configs[name] then
+            configStatus.Text = "Config not found"
+            return
+        end
+
+        store.configs[name] = nil
+        if store.active == name then
+            store.active = "default"
+        end
+
+        saveStore(store)
+        configStatus.Text = "Deleted "..name
+        refreshList()
+    end)
+
+    listen(autoBtn.MouseButton1Click,function()
+        S.configAutoLoad = not S.configAutoLoad
+        local store = loadStore()
+        store.autoLoad = S.configAutoLoad
+        store.active = S.activeConfigName
+        saveStore(store)
+        updateAuto()
+    end)
+
+    local shareCard = card(
+        p,"Share Config (Portable Code)",
+        0,374,566,255
+    )
+
+    label(
+        shareCard,
+        "Export your settings and share the entire code.",
+        12,36,542,20,12,MUTED
+    )
+
+    local shareBox = new("TextBox",shareCard,{
+        Position = UDim2.fromOffset(12,64),
+        Size = UDim2.fromOffset(542,105),
+        BackgroundColor3 = PANEL,
+        BorderSizePixel = 0,
+        Text = "",
+        PlaceholderText = "Generated code or pasted import code...",
+        TextColor3 = TEXT,
+        PlaceholderColor3 = MUTED,
+        Font = Enum.Font.Code,
+        TextSize = 12,
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        MultiLine = true,
+        ClearTextOnFocus = false
+    })
+    new("UIStroke",shareBox,{Color=BORDER,Thickness=1})
+
+    local exportBtn = button(
+        shareCard,"GENERATE SHARE CODE",12,178,262,32
+    )
+    local importBtn = button(
+        shareCard,"IMPORT SHARE CODE",286,178,268,32
+    )
+    local quickExport = button(
+        left,"GENERATE CODE",12,290,252,28
+    )
+    local quickImport = button(
+        left,"IMPORT CODE",12,322,252,28
+    )
+
+    local shareStatus = label(
+        shareCard,
+        "Codes are self-contained and work between users.",
+        12,219,542,25,11,MUTED
+    )
+
+    local function generateCode()
+        local ok,encoded = pcall(function()
+            return base64Encode(Http:JSONEncode({
+                version = 1,
+                game = "Rivals",
+                name = cleanName(nameBox.Text),
+                settings = snapshotConfig()
+            }))
+        end)
+
+        if not ok then
+            shareStatus.Text = "Could not generate code"
+            return
+        end
+
+        shareBox.Text = "SF1-"..encoded
+        shareStatus.Text = "Generated! Copy the full code."
+        shareStatus.TextColor3 = ACCENT
+    end
+
+    listen(exportBtn.MouseButton1Click,generateCode)
+
+    listen(quickExport.MouseButton1Click,function()
+        generateCode()
+        p.CanvasPosition = Vector2.new(0,370)
+    end)
+
+    local function importCode()
+        local code = shareBox.Text:gsub("%s+","")
+
+        if code:sub(1,4) ~= "SF1-" then
+            shareStatus.Text = "Invalid code: expected SF1-"
+            return
+        end
+
+        local decoded = base64Decode(code:sub(5))
+        if not decoded then
+            shareStatus.Text = "Invalid share code"
+            return
+        end
+
+        local ok,data = pcall(function()
+            return Http:JSONDecode(decoded)
+        end)
+
+        if not ok or type(data) ~= "table"
+            or data.version ~= 1
+            or type(data.settings) ~= "table" then
+            shareStatus.Text = "Invalid config data"
+            return
+        end
+
+        if data.game ~= "Rivals" then
+            shareStatus.Text = "This code is not a Rivals config"
+            return
+        end
+
+        local name = cleanName(data.name).."_imported"
+        local store = loadStore()
+
+        store.configs[name] = {
+            savedAt = stamp(),
+            settings = data.settings
+        }
+
+        store.active = name
+        saveStore(store)
+
+        S.activeConfigName = name
+        nameBox.Text = name
+        applyConfig(data.settings)
+        refreshList()
+
+        shareStatus.Text = "Imported and applied: "..name
+        shareStatus.TextColor3 = ACCENT
+    end
+
+    listen(importBtn.MouseButton1Click,importCode)
+
+    listen(quickImport.MouseButton1Click,function()
+        p.CanvasPosition = Vector2.new(0,370)
+        shareBox:CaptureFocus()
+    end)
+
+    local store = loadStore()
+    S.configAutoLoad = store.autoLoad == true
+    S.activeConfigName = cleanName(store.active or "default")
+    nameBox.Text = S.activeConfigName
+
+    updateAuto()
+    refreshList()
+
+    if S.configAutoLoad
+        and store.configs[S.activeConfigName] then
+        applyConfig(store.configs[S.activeConfigName].settings)
+        configStatus.Text = "Auto-loaded "..S.activeConfigName
+    end
+end
+
+-- INPUT
+
+listen(UIS.InputBegan,function(input,processed)
+    if input.UserInputType ~= Enum.UserInputType.Keyboard then
+        return
+    end
+
+    if S.bindMode then
+        local mode = S.bindMode
+        S.bindMode = nil
+
+        if input.KeyCode ~= Enum.KeyCode.Escape
+            and input.KeyCode ~= Enum.KeyCode.Unknown then
+            if mode == "menu" and input.KeyCode ~= S.flyKey then
+                S.menuKey = input.KeyCode
+            elseif mode == "fly" and input.KeyCode ~= S.menuKey then
+                S.flyKey = input.KeyCode
+            end
+        end
+
+        refreshAll()
+        return
+    end
+
+    if UIS:GetFocusedTextBox() then return end
+
+    if input.KeyCode == S.menuKey then
+        main.Visible = not main.Visible
+        picker.Visible = false
+
+    elseif not processed and input.KeyCode == S.flyKey then
+        if S.flyEnabled then
+            if S.flying then
+                stopFlying()
+            else
+                startFlying()
+            end
+            refreshAll()
+        end
+    end
+end)
+
+-- DRAGGING
+
+local dragging = false
+local dragStart,startPos
+
+listen(header.InputBegan,function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+        or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = i.Position
+        startPos = main.Position
+    end
+end)
+
+listen(UIS.InputChanged,function(i)
+    if dragging and (
+        i.UserInputType == Enum.UserInputType.MouseMovement
+        or i.UserInputType == Enum.UserInputType.Touch
+    ) then
+        local delta = i.Position-dragStart
+        main.Position = UDim2.new(
+            startPos.X.Scale,
+            startPos.X.Offset+delta.X,
+            startPos.Y.Scale,
+            startPos.Y.Offset+delta.Y
+        )
+    end
+end)
+
+listen(UIS.InputEnded,function(i)
+    if i.UserInputType == Enum.UserInputType.MouseButton1
+        or i.UserInputType == Enum.UserInputType.Touch then
+        dragging = false
+    end
+end)
+
+-- OVERLAYS
+
+local fovGui = new("ScreenGui",pg,{
+    Name = "StabilisedRivalsFOV",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 19
+})
+
+local circle = new("Frame",fovGui,{
+    AnchorPoint = Vector2.new(0.5,0.5),
+    BackgroundTransparency = 1,
+    Visible = false
+})
+
+new("UICorner",circle,{
+    CornerRadius = UDim.new(1,0)
+})
+
+local circleStroke = new("UIStroke",circle,{
+    Color = S.fovColor,
+    Thickness = 1.5
+})
+
+local espGui = new("ScreenGui",pg,{
+    Name = "StabilisedRivalsESP",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    DisplayOrder = 18
+})
+
+-- PLAYER CACHE
+
+local cache = {}
+
+local function clearVisuals(d)
+    if d.highlight then
+        d.highlight:Destroy()
+        d.highlight = nil
+    end
+    if d.box then
+        d.box:Destroy()
+        d.box = nil
+    end
+    if d.lines then
+        for _,line in ipairs(d.lines) do
+            line:Destroy()
+        end
+        d.lines = nil
+    end
+    d.stroke = nil
+end
+
+local function addPlayer(p)
+    if p == player or cache[p] then return end
+
+    local d = {character=p.Character}
+    cache[p] = d
+
+    d.connection = p.CharacterAdded:Connect(function(char)
+        clearVisuals(d)
+        d.character = char
+    end)
+end
+
+local function removePlayer(p)
+    local d = cache[p]
+    if not d then return end
+    if d.connection then d.connection:Disconnect() end
+    clearVisuals(d)
+    cache[p] = nil
+end
+
+for _,p in ipairs(Players:GetPlayers()) do
+    addPlayer(p)
+end
+
+listen(Players.PlayerAdded,addPlayer)
+listen(Players.PlayerRemoving,removePlayer)
+
+-- ACCURATE BOX ESP
+
+local function getCharacterBounds(camera,character)
+    local minX,minY = math.huge,math.huge
+    local maxX,maxY = -math.huge,-math.huge
+    local found = false
+
+    for _,part in ipairs(character:GetDescendants()) do
+        if part:IsA("BasePart")
+            and part.Name ~= "HumanoidRootPart"
+            and not part:FindFirstAncestorOfClass("Accessory")
+            and not part:FindFirstAncestorOfClass("Tool")
+            and part.Transparency < 1 then
+
+            local cf = part.CFrame
+            local half = part.Size*0.5
+
+            for x=-1,1,2 do
+                for y=-1,1,2 do
+                    for z=-1,1,2 do
+                        local worldPosition =
+                            cf*Vector3.new(
+                                half.X*x,
+                                half.Y*y,
+                                half.Z*z
+                            )
+
+                        local point =
+                            camera:WorldToViewportPoint(worldPosition)
+
+                        if point.Z <= 0 then
+                            return nil
+                        end
+
+                        minX = math.min(minX,point.X)
+                        minY = math.min(minY,point.Y)
+                        maxX = math.max(maxX,point.X)
+                        maxY = math.max(maxY,point.Y)
+                        found = true
+                    end
+                end
+            end
+        end
+    end
+
+    if not found then return nil end
+
+    local viewport = camera.ViewportSize
+
+    if maxX < 0 or maxY < 0
+        or minX > viewport.X
+        or minY > viewport.Y then
+        return nil
+    end
+
+    minX = math.clamp(minX,0,viewport.X)
+    maxX = math.clamp(maxX,0,viewport.X)
+    minY = math.clamp(minY,0,viewport.Y)
+    maxY = math.clamp(maxY,0,viewport.Y)
+
+    local w,h = maxX-minX,maxY-minY
+    if w < 2 or h < 2 then return nil end
+
+    return minX,minY,w,h
+end
+
+local function ensureBox(d)
+    if d.box then return end
+
+    d.box = frame(espGui,0,0,0,0,Color3.new(1,1,1))
+    d.box.BackgroundTransparency = 1
+    d.box.Visible = false
+
+    d.stroke = new("UIStroke",d.box,{
+        Color = S.espColor,
+        Thickness = 2
+    })
+
+    d.lines = {}
+
+    for i=1,8 do
+        d.lines[i] = frame(espGui,0,0,0,0,S.espColor)
+        d.lines[i].Visible = false
+    end
+end
+
+local function hideBox(d)
+    if d.box then d.box.Visible = false end
+    if d.lines then
+        for _,line in ipairs(d.lines) do
+            line.Visible = false
+        end
+    end
+end
+
+local function drawBox(d,x,y,w,h,colour)
+    ensureBox(d)
+
+    d.stroke.Color = colour
+    d.box.Position = UDim2.fromOffset(x,y)
+    d.box.Size = UDim2.fromOffset(w,h)
+    d.box.Visible = not S.corner
+
+    for _,line in ipairs(d.lines) do
+        line.Visible = false
+    end
+
+    if not S.corner then return end
+
+    local cw = math.min(w*0.25,20)
+    local ch = math.min(h*0.25,20)
+    local t = 2
+
+    local coords = {
+        {x,y,cw,t},
+        {x,y,t,ch},
+        {x+w-cw,y,cw,t},
+        {x+w-t,y,t,ch},
+        {x,y+h-t,cw,t},
+        {x,y+h-ch,t,ch},
+        {x+w-cw,y+h-t,cw,t},
+        {x+w-t,y+h-ch,t,ch}
+    }
+
+    for i,c in ipairs(coords) do
+        local line = d.lines[i]
+        line.Position = UDim2.fromOffset(c[1],c[2])
+        line.Size = UDim2.fromOffset(c[3],c[4])
+        line.BackgroundColor3 = colour
+        line.Visible = true
+    end
+end
+
+-- AIM TARGETING
+
+local function findTarget(camera)
+    local centre = camera.ViewportSize/2
+    local best = S.fov*S.fov
+    local result
+
+    for _,d in pairs(cache) do
+        local char = d.character
+        if char then
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local head = char:FindFirstChild("Head")
+
+            if hum and hum.Health > 0 and head then
+                local point,visible =
+                    camera:WorldToViewportPoint(head.Position)
+
+                if visible then
+                    local dx = point.X-centre.X
+                    local dy = point.Y-centre.Y
+                    local distance = dx*dx+dy*dy
+
+                    if distance < best then
+                        best = distance
+                        result = head
+                    end
+                end
+            end
+        end
+    end
+
+    return result
+end
+
+-- SELF CHAMS
+
+local originals = setmetatable({},{
+    __mode = "k"
+})
+
+local function isSelfPart(part)
+    if not part:IsA("BasePart") then return false end
+
+    local name = part.Name:lower()
+
+    if name:find("arm")
+        or name:find("hand")
+        or name:find("weapon")
+        or name:find("gun") then
+        return true
+    end
+
+    return part:FindFirstAncestorOfClass("Tool") ~= nil
+end
+
+local function restoreSelf()
+    for part,old in pairs(originals) do
+        if part and part.Parent then
+            pcall(function()
+                part.Material = old.material
+                part.Color = old.color
+                part.Reflectance = old.reflectance
+            end)
+        end
+        originals[part] = nil
+    end
+end
+
+local function updateSelf()
+    if not S.selfChams then
+        restoreSelf()
+        return
+    end
+
+    local colour = S.selfRGB
+        and Color3.fromHSV((os.clock()*0.2)%1,1,1)
+        or S.selfColor
+
+    local material =
+        S.selfMaterial == "Latex"
+        and Enum.Material.SmoothPlastic
+        or Enum.Material.ForceField
+
+    local function process(root)
+        if not root then return end
+
+        for _,part in ipairs(root:GetDescendants()) do
+            if isSelfPart(part) then
+                if not originals[part] then
+                    originals[part] = {
+                        material = part.Material,
+                        color = part.Color,
+                        reflectance = part.Reflectance
+                    }
+                end
+
+                part.Material = material
+                part.Color = colour
+                part.Reflectance =
+                    S.selfMaterial == "Latex" and 0.15 or 0
+            end
+        end
+    end
+
+    process(player.Character)
+    process(workspace.CurrentCamera)
+end
+
+-- RENDER LOOP
+
+local target
+local aimTimer,espTimer,selfTimer = 0,0,0
+local renderName = "StabilisedRivalsRender"
+
+Run:UnbindFromRenderStep(renderName)
+
+Run:BindToRenderStep(
+    renderName,
+    Enum.RenderPriority.Camera.Value+1,
+    function(dt)
+        if not S.alive then return end
+
+        local camera = workspace.CurrentCamera
+        if not camera then return end
+
+        local rainbow =
+            Color3.fromHSV((os.clock()*0.15)%1,1,1)
+
+        local fovColour =
+            S.rainbowFOV and rainbow or S.fovColor
+
+        local espColour =
+            S.rainbowESP and rainbow or S.espColor
+
+        -- CENTRED FOV
+
+        circle.Visible = S.showFOV
+
+        if S.showFOV then
+            local centre = camera.ViewportSize/2
+            circle.Position =
+                UDim2.fromOffset(centre.X,centre.Y)
+            circle.Size =
+                UDim2.fromOffset(S.fov*2,S.fov*2)
+            circleStroke.Color = fovColour
+        end
+
+        -- FLIGHT
+
+        if S.flying then
+            local char = player.Character
+            local root = char and
+                char:FindFirstChild("HumanoidRootPart")
+
+            if not S.flyEnabled or not root or not flyVelocity then
+                stopFlying()
+            else
+                local d = Vector3.zero
+                local cf = camera.CFrame
+
+                if UIS:IsKeyDown(Enum.KeyCode.W) then
+                    d += cf.LookVector
+                end
+                if UIS:IsKeyDown(Enum.KeyCode.S) then
+                    d -= cf.LookVector
+                end
+                if UIS:IsKeyDown(Enum.KeyCode.A) then
+                    d -= cf.RightVector
+                end
+                if UIS:IsKeyDown(Enum.KeyCode.D) then
+                    d += cf.RightVector
+                end
+                if UIS:IsKeyDown(Enum.KeyCode.Space) then
+                    d += Vector3.yAxis
+                end
+                if UIS:IsKeyDown(Enum.KeyCode.LeftControl) then
+                    d -= Vector3.yAxis
+                end
+
+                if d.Magnitude > 0 then d = d.Unit end
+                flyVelocity.Velocity = d*S.flySpeed
+
+                local look = cf.LookVector
+                local flat = Vector3.new(look.X,0,look.Z)
+
+                if flat.Magnitude > 0.001 then
+                    flyGyro.CFrame = CFrame.lookAt(
+                        root.Position,
+                        root.Position+flat.Unit,
+                        Vector3.yAxis
+                    )
+                end
+
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
+        end
+
+        -- SELF CHAMS
+
+        selfTimer += dt
+        if selfTimer >= 0.08 then
+            selfTimer = 0
+            updateSelf()
+        end
+
+        -- ACCURATE ESP
+
+        espTimer += dt
+
+        if espTimer >= 0.05 then
+            espTimer = 0
+
+            for _,d in pairs(cache) do
+                local char = d.character
+                local hum = char and
+                    char:FindFirstChildOfClass("Humanoid")
+
+                if not char or not hum or hum.Health <= 0 then
+                    hideBox(d)
+                    if d.highlight then
+                        d.highlight:Destroy()
+                        d.highlight = nil
+                    end
+                else
+                    if S.chams then
+                        if not d.highlight
+                            or d.highlight.Parent ~= char then
+
+                            if d.highlight then
+                                d.highlight:Destroy()
+                            end
+
+                            d.highlight = new("Highlight",char,{
+                                Adornee = char,
+                                FillTransparency = 0.65,
+                                OutlineTransparency = 1,
+                                DepthMode =
+                                    Enum.HighlightDepthMode.AlwaysOnTop
+                            })
+                        end
+
+                        d.highlight.FillColor = espColour
+                    elseif d.highlight then
+                        d.highlight:Destroy()
+                        d.highlight = nil
+                    end
+
+                    if S.box then
+                        local x,y,w,h =
+                            getCharacterBounds(camera,char)
+
+                        if x then
+                            drawBox(d,x,y,w,h,espColour)
+                        else
+                            hideBox(d)
+                        end
+                    else
+                        hideBox(d)
+                    end
+                end
+            end
+        end
+
+        -- AIMBOT
+
+        if not S.aim
+            or not UIS:IsMouseButtonPressed(
+                Enum.UserInputType.MouseButton2
+            ) then
+
+            target = nil
+            aimTimer = 0
+            UI.aimStatus.Text =
+                S.aim and "Status: Hold RMB"
+                or "Status: Disabled"
+            return
+        end
+
+        aimTimer += dt
+
+        if aimTimer >= 1/15 then
+            aimTimer = 0
+            target = findTarget(camera)
+            UI.aimStatus.Text =
+                target and "Status: Target acquired"
+                or "Status: No target in FOV"
+        end
+
+        if target and target.Parent then
+            local point,visible =
+                camera:WorldToViewportPoint(target.Position)
+
+            if visible then
+                local centre = camera.ViewportSize/2
+                local offset =
+                    Vector2.new(point.X,point.Y)-centre
+
+                local alpha =
+                    1-(1-S.smooth)^(math.min(dt,0.1)*60)
+
+                local dx = math.clamp(
+                    math.round(offset.X*alpha),-80,80
+                )
+                local dy = math.clamp(
+                    math.round(offset.Y*alpha),-80,80
+                )
+
+                if type(mousemoverel) == "function" then
+                    local ok = pcall(mousemoverel,dx,dy)
+                    UI.aimStatus.Text =
+                        ok and "Status: Mouse movement sent"
+                        or "Status: Mouse API error"
+                else
+                    UI.aimStatus.Text =
+                        "Status: mousemoverel unavailable"
+                end
+            end
+        end
+    end
+)
+
+listen(player.CharacterAdded,function()
+    stopFlying()
+    table.clear(originals)
+end)
+
+-- CLEANUP
+
+local function cleanup()
+    S.alive = false
+    Run:UnbindFromRenderStep(renderName)
+
+    stopFlying()
+    restoreSelf()
+
+    for _,c in ipairs(S.connections) do
+        c:Disconnect()
+    end
+
+    for p in pairs(cache) do
+        removePlayer(p)
+    end
+
+    gui:Destroy()
+    fovGui:Destroy()
+    espGui:Destroy()
+end
+
+env.StabilisedRivalsCleanup = cleanup
+
+refreshAll()
+showTab("aimbot")
+
+print("stabilised.fly RIVALS loaded | K menu | F fly")
