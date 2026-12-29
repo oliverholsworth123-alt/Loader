@@ -1,50 +1,59 @@
--- Stabilised Hub V3.1: GitHub Arsenal loader
-local Players=game:GetService('Players')
-local player=Players.LocalPlayer
-local pg=player:WaitForChild('PlayerGui')
-local previous=pg:FindFirstChild('StabilisedHub')
+-- Stabilised Hub V3.5: Arsenal + Rivals
+local Players = game:GetService('Players')
+local player = Players.LocalPlayer
+local pg = player:WaitForChild('PlayerGui')
+local previous = pg:FindFirstChild('StabilisedHub')
 if previous then previous:Destroy() end
-local gui=Instance.new('ScreenGui')
-gui.Name='StabilisedHub';gui.ResetOnSpawn=false;gui.Parent=pg
-local function make(class,parent,props)
- local o=Instance.new(class)
- for k,v in pairs(props) do o[k]=v end
- o.Parent=parent
- return o
+local gui = Instance.new('ScreenGui')
+gui.Name = 'StabilisedHub'
+gui.ResetOnSpawn = false
+gui.Parent = pg
+local function make(class, parent, props)
+    local o = Instance.new(class)
+    for k,v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
 end
-local bg=Color3.fromRGB(27,27,30)
-local accent=Color3.fromRGB(98,196,98)
-local main=make('Frame',gui,{Size=UDim2.fromOffset(420,225),Position=UDim2.new(.5,-210,.5,-112),BackgroundColor3=bg,BorderSizePixel=0,Active=true,Draggable=true})
+local bg = Color3.fromRGB(27,27,30)
+local accent = Color3.fromRGB(98,196,98)
+local main = make('Frame',gui,{Size=UDim2.fromOffset(420,260),Position=UDim2.new(.5,-210,.5,-130),BackgroundColor3=bg,BorderSizePixel=0,Active=true,Draggable=true})
 make('UIStroke',main,{Color=Color3.fromRGB(65,65,69)})
-make('TextLabel',main,{Size=UDim2.new(1,-48,0,40),Position=UDim2.fromOffset(14,0),BackgroundTransparency=1,Text='stabilised.hub [v3.4]',Font=Enum.Font.Code,TextSize=15,TextColor3=Color3.fromRGB(230,230,230),TextXAlignment=Enum.TextXAlignment.Left})
-local close=make('TextButton',main,{Size=UDim2.fromOffset(28,26),Position=UDim2.new(1,-36,0,7),Text='X',Font=Enum.Font.Code,TextSize=14,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(50,50,53)})
+make('TextLabel',main,{Size=UDim2.new(1,-48,0,40),Position=UDim2.fromOffset(14,0),BackgroundTransparency=1,Text='stabilised.hub [v3.5]',Font=Enum.Font.Code,TextSize=15,TextColor3=Color3.fromRGB(230,230,230),TextXAlignment=Enum.TextXAlignment.Left})
+local close = make('TextButton',main,{Size=UDim2.fromOffset(28,26),Position=UDim2.new(1,-36,0,7),Text='X',Font=Enum.Font.Code,TextSize=14,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(50,50,53)})
 close.MouseButton1Click:Connect(function() gui:Destroy() end)
--- Thin outline around the Arsenal entry, ready for more script entries.
-local arsenalOutline=make('Frame',main,{Position=UDim2.fromOffset(12,48),Size=UDim2.fromOffset(396,70),BackgroundTransparency=1,BorderSizePixel=0})
-make('UIStroke',arsenalOutline,{Color=Color3.fromRGB(65,65,69),Thickness=1,Transparency=0.15})
-make('TextLabel',main,{Position=UDim2.fromOffset(18,55),Size=UDim2.fromOffset(180,36),BackgroundTransparency=1,Text='Arsenal',TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold,TextSize=17,TextXAlignment=Enum.TextXAlignment.Left})
-make('TextLabel',main,{Position=UDim2.fromOffset(18,91),Size=UDim2.fromOffset(180,18),BackgroundTransparency=1,Text='undetected',TextColor3=accent,Font=Enum.Font.GothamMedium,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left})
-local load=make('TextButton',main,{Position=UDim2.fromOffset(278,56),Size=UDim2.fromOffset(120,36),BackgroundColor3=Color3.fromRGB(44,77,46),TextColor3=accent,Text='LOAD',Font=Enum.Font.GothamBold,TextSize=14})
-local status=make('TextLabel',main,{Position=UDim2.fromOffset(18,111),Size=UDim2.fromOffset(380,90),BackgroundTransparency=1,Text='',TextColor3=Color3.fromRGB(170,170,176),TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.Code,TextSize=12})
-local busy=false
-local function download(url)
- return game:HttpGet(url,true)
+local status = make('TextLabel',main,{Position=UDim2.fromOffset(18,203),Size=UDim2.fromOffset(380,48),BackgroundTransparency=1,Text='',TextColor3=Color3.fromRGB(170,170,176),TextWrapped=true,TextXAlignment=Enum.TextXAlignment.Left,TextYAlignment=Enum.TextYAlignment.Top,Font=Enum.Font.Code,TextSize=12})
+local busy = false
+local function entry(name, y, url)
+    local outline = make('Frame',main,{Position=UDim2.fromOffset(12,y),Size=UDim2.fromOffset(396,70),BackgroundTransparency=1,BorderSizePixel=0})
+    make('UIStroke',outline,{Color=Color3.fromRGB(65,65,69),Thickness=1,Transparency=.15})
+    make('TextLabel',outline,{Position=UDim2.fromOffset(6,7),Size=UDim2.fromOffset(180,30),BackgroundTransparency=1,Text=name,TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBold,TextSize=17,TextXAlignment=Enum.TextXAlignment.Left})
+    make('TextLabel',outline,{Position=UDim2.fromOffset(6,41),Size=UDim2.fromOffset(180,18),BackgroundTransparency=1,Text='GitHub loader',TextColor3=accent,Font=Enum.Font.GothamMedium,TextSize=11,TextXAlignment=Enum.TextXAlignment.Left})
+    local button = make('TextButton',outline,{Position=UDim2.fromOffset(266,8),Size=UDim2.fromOffset(120,36),BackgroundColor3=Color3.fromRGB(44,77,46),TextColor3=accent,Text='LOAD',Font=Enum.Font.GothamBold,TextSize=14})
+    button.MouseButton1Click:Connect(function()
+        if busy then return end
+        busy = true
+        button.Text = 'LOADING'
+        status.TextColor3 = Color3.fromRGB(170,170,176)
+        status.Text = 'Downloading '..name..' from GitHub...'
+        local ok,err = pcall(function()
+            assert(type(loadstring)=='function','loadstring unavailable')
+            local source = game:HttpGet(url,true)
+            assert(type(source)=='string' and #source > 0,'Downloaded Lua file is empty')
+            local fn,compileErr = loadstring(source)
+            assert(fn,compileErr)
+            status.Text = 'Launching '..name..'...'
+            fn()
+        end)
+        busy = false
+        button.Text = 'LOAD'
+        if ok then
+            gui:Destroy()
+        else
+            status.Text = 'Error: '..tostring(err)
+            status.TextColor3 = Color3.fromRGB(255,120,120)
+            warn('[Stabilised Hub] '..tostring(err))
+        end
+    end)
 end
-load.MouseButton1Click:Connect(function()
- if busy then return end
- busy=true;load.Text='LOADING';status.Text='Checking GitHub repository...'
- local ok,err=pcall(function()
-  assert(type(loadstring)=='function','loadstring unavailable')
-  local url='https://raw.githubusercontent.com/oliverholsworth123-alt/arsenal/refs/heads/main/Arsenal%20lua'
-  status.Text='Downloading Arsenal from GitHub...'
-  local source=download(url)
-  local file='Arsenal lua'
-  assert(type(source)=='string' and #source>100,'Downloaded Lua file is empty or invalid')
-  local fn,compileErr=loadstring(source)
-  assert(fn,compileErr)
-  status.Text='Launching '..file..'...'
-  fn()
- end)
- busy=false;load.Text='LOAD'
- if ok then gui:Destroy() else status.Text='Error: '..tostring(err);status.TextColor3=Color3.fromRGB(255,120,120);warn('[Stabilised Hub] '..tostring(err)) end
-end)
+entry('Arsenal',48,'https://raw.githubusercontent.com/oliverholsworth123-alt/arsenal/refs/heads/main/Arsenal%20lua')
+entry('Rivals',125,'https://raw.githubusercontent.com/oliverholsworth123-alt/Loader/refs/heads/main/Rivals')
